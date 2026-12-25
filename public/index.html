@@ -1,0 +1,50 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WA-OTP by Ranjeet Bagde</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0b1220;color:#e8eef7;margin:0;padding:20px}
+h1{font-size:22px}h1 span{color:#25d366}.card{background:#131c2e;border:1px solid #22304d;border-radius:14px;padding:16px;margin:14px 0}
+input,button{padding:10px 14px;border-radius:10px;border:1px solid #2b3d5f;background:#0e1626;color:#e8eef7;margin:4px 4px 4px 0}
+button{background:#25d366;color:#06280f;font-weight:700;border:0;cursor:pointer}button.danger{background:#e5484d;color:#fff}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px;border-bottom:1px solid #22304d;text-align:left}
+.badge{padding:2px 10px;border-radius:99px;background:#22304d}.ok{background:#14532d}.warn{background:#713f12}
+pre{white-space:pre-wrap;word-break:break-all;background:#0e1626;padding:10px;border-radius:10px}
+img.qr{width:220px;background:#fff;padding:8px;border-radius:12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat b{font-size:28px;display:block}
+</style></head><body>
+<h1>WA-OTP <span>by Ranjeet Bagde</span></h1>
+<div class="card" id="login"><b>Admin Login</b><br><input type="password" id="pw" placeholder="Admin password"><button onclick="login()">Login</button><span id="lerr"></span></div>
+<div id="main" style="display:none">
+ <div class="card"><div class="grid" id="stats"></div></div>
+ <div class="card"><b>Sender Sessions (WhatsApp numbers)</b>
+  <p style="color:#f5c542">⚠️ Dedicated secondary number use karo — primary/business number par ban risk hai.</p>
+  <input id="sphone" placeholder="Phone with country code (pairing code ke liye, optional)">
+  <button onclick="addSession()">Add Session</button><div id="sessions"></div></div>
+ <div class="card"><b>Apps</b><br>
+  <input id="aname" placeholder="App name"><input id="aweb" placeholder="Webhook URL (optional)">
+  <button onclick="addApp()">Create App + API Key</button><pre id="newkey"></pre><div id="apps"></div></div>
+ <div class="card"><b>Recent Messages</b><div id="recent"></div></div>
+</div>
+<script>
+let token=localStorage.getItem('waotp_token')||'';
+const api=async(p,o={})=>{const r=await fetch(p,{...o,headers:{'content-type':'application/json',authorization:'Bearer '+token}});if(r.status===401){show(false)}return r.json()};
+function show(logged){document.getElementById('login').style.display=logged?'none':'block';document.getElementById('main').style.display=logged?'block':'none'}
+async function login(){const r=await fetch('/api/admin/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:pw.value})});
+ const d=await r.json();if(d.token){token=d.token;localStorage.setItem('waotp_token',token);show(true);refresh()}else lerr.textContent=' Wrong password'}
+async function refresh(){const o=await api('/api/admin/overview');if(!o.whatsapp)return;show(true);
+ stats.innerHTML=[['Connected senders',o.whatsapp.connected+'/'+o.whatsapp.sessions],['Apps',o.apps],['OTPs today',o.otpsToday],['Verified today',o.verifiedToday],['Failed today',o.failedToday]]
+ .map(([k,v])=>`<div class="stat"><b>${v}</b>${k}</div>`).join('');
+ const ss=await api('/api/admin/sessions');
+ sessions.innerHTML=ss.length?ss.map(s=>`<div class="card"><b>${s.id}</b> <span class="badge ${s.status==='connected'?'ok':'warn'}">${s.status}</span> ${s.phone||''}
+  sent 1h:${s.sentLastHour} 24h:${s.sentLastDay} <button class="danger" onclick="delSession('${s.id}')">Remove</button>
+  ${s.pairingCode?`<p>Pairing code: <b style="font-size:24px">${s.pairingCode}</b><br>WhatsApp → Linked Devices → Link with phone number</p>`:''}
+  ${s.qr?`<p><img class="qr" src="${s.qr}"><br>WhatsApp → Linked Devices → scan QR</p>`:''}</div>`).join(''):'<p>Koi session nahi hai.</p>';
+ const apps=await api('/api/admin/apps');
+ document.getElementById('apps').innerHTML=apps.length?`<table><tr><th>Name</th><th>Slug</th><th>Webhook</th><th></th></tr>${apps.map(a=>`<tr><td>${a.name}</td><td>${a.slug}</td><td>${a.webhook_url||'-'}</td><td><button class="danger" onclick="delApp('${a.id}')">Delete</button></td></tr>`).join('')}</table>`:'<p>Koi app nahi hai.</p>';
+ recent.innerHTML=`<table><tr><th>Phone</th><th>Channel</th><th>Status</th><th>Time</th></tr>${o.recent.map(m=>`<tr><td>${m.phone}</td><td>${m.channel}</td><td>${m.status}</td><td>${new Date(m.created_at).toLocaleString()}</td></tr>`).join('')}</table>`}
+async function addSession(){await api('/api/admin/sessions',{method:'POST',body:JSON.stringify({phone:sphone.value})});setTimeout(refresh,3000)}
+async function delSession(id){if(confirm('Session remove karein?')){await api('/api/admin/sessions/'+id,{method:'DELETE'});refresh()}}
+async function addApp(){const d=await api('/api/admin/apps',{method:'POST',body:JSON.stringify({name:aname.value,webhookUrl:aweb.value})});
+ newkey.textContent=d.apiKey?('API Key (save kar lo, dobara nahi dikhegi):\n'+d.apiKey):JSON.stringify(d);refresh()}
+async function delApp(id){if(confirm('App delete karein?')){await api('/api/admin/apps/'+id,{method:'DELETE'});refresh()}}
+if(token)refresh();setInterval(()=>{if(token)refresh()},15000);
+</script></body></html>
